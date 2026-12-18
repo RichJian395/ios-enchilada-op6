@@ -26,6 +26,9 @@ concurrency:
   group: xnu-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 env:
   DXB_REPO: https://github.com/blacktop/darwin-xnu-build
   DXB_SHA: 663906528d1cd5ea8fde7de6f16de73db9511549
@@ -75,35 +78,8 @@ jobs:
           XC_MAJOR=$(xcodebuild -version | awk '/^Xcode /{split($2,a,"."); print a[1]}')
           echo "Detected Xcode major version: $XC_MAJOR"
           if [ "${XC_MAJOR:-0}" -ge 16 ]; then
-            echo "Adding Xcode 16+ IORPC.kernelContent patch to dxb/patches/"
-            cat > dxb/patches/0999-xcode16-iorpc-kernel-content.patch <<'PATCHEOF'
-diff --git a/iokit/DriverKit/IORPC.h b/iokit/DriverKit/IORPC.h
---- a/iokit/DriverKit/IORPC.h
-+++ b/iokit/DriverKit/IORPC.h
-@@ -224,6 +224,9 @@ struct IORPC {
- 	IORPCMessageMach * reply;
- 	uint32_t           sendSize;
- 	uint32_t           replySize;
-+#ifdef KERNEL
-+	IORPCMessage     * kernelContent;
-+#endif /* KERNEL */
- };
- typedef struct IORPC IORPC;
- 
-diff --git a/iokit/IOKit/IORPC.h b/iokit/IOKit/IORPC.h
---- a/iokit/IOKit/IORPC.h
-+++ b/iokit/IOKit/IORPC.h
-@@ -224,6 +224,9 @@ struct IORPC {
- 	IORPCMessageMach * reply;
- 	uint32_t           sendSize;
- 	uint32_t           replySize;
-+#ifdef KERNEL
-+	IORPCMessage     * kernelContent;
-+#endif /* KERNEL */
- };
- typedef struct IORPC IORPC;
- 
-PATCHEOF
+            echo "Copying Xcode 16+ IORPC.kernelContent patch to dxb/patches/"
+            cp xnu/patches-xcode16/0999-xcode16-iorpc-kernel-content.patch dxb/patches/
           fi
 
       - name: Build
@@ -176,3 +152,14 @@ PATCHEOF
           name: xnu-kernel
           path: out/
           if-no-files-found: warn
+
+      - name: Publish open-source XNU kernel to release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f out/kernel.development.sweet
+          if ! gh release view latest-kernel >/dev/null 2>&1; then
+            gh release create latest-kernel --title "Latest XNU SWEET Kernel" --notes "Open-source APSL XNU kernel build for OnePlus 6 (enchilada)."
+          fi
+          gh release upload latest-kernel out/kernel.development.sweet out/SHA256SUMS --clobber
